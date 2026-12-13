@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>彈幕工坊 Danmaku Editor — 彈幕圖案編輯與試玩</title>
+<style>
+:root{--bg:#120e1e;--panel:#1d1832;--panel2:#282040;--txt:#efeaff;--mut:#a99fd0;--acc:#ff7ad9;--acc2:#7ae0ff;--line:#3d3468;--good:#6be8a8;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,"Noto Sans TC",sans-serif;font-size:15px;line-height:1.45}
+header{padding:14px 16px 6px;max-width:1150px;margin:auto}
+h1{margin:0;font-size:1.5rem}h2{font-size:1.05rem;margin:.2em 0 .5em}
+.sub{color:var(--mut);margin:4px 0 0;font-size:.9rem}
+main{max-width:1150px;margin:auto;padding:10px 12px 20px;display:grid;gap:12px}
+@media(min-width:900px){main{grid-template-columns:minmax(320px,480px) 1fr}.wide{grid-column:1/-1}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:.95rem;cursor:pointer;min-height:40px}
+button:hover{border-color:var(--acc)}button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--acc);color:#2b0020;font-weight:700;border-color:var(--acc)}
+button.on{border-color:var(--acc2);color:var(--acc2);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+canvas{width:100%;height:auto;background:#0a0716;border:1px solid var(--line);border-radius:10px;display:block;touch-action:none}
+label{display:block;font-size:.86rem;color:var(--mut);margin-top:8px}
+label b{color:var(--txt);float:right}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select,input[type=text],input[type=number]{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%}
+input[type=color]{width:56px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);padding:2px}
+textarea{width:100%;min-height:110px;background:#0a0716;color:var(--acc2);border:1px solid var(--line);border-radius:10px;padding:8px;font-family:ui-monospace,monospace;font-size:.8rem}
+.layer{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px;background:var(--panel2);cursor:pointer}
+.layer.sel{border-color:var(--acc)}
+.layer .nm{flex:1;font-weight:600}
+.timeline{position:relative;background:#0a0716;border:1px solid var(--line);border-radius:10px;padding:6px}
+.tl-row{position:relative;height:22px;margin:3px 0}
+.tl-bar{position:absolute;top:0;height:22px;border-radius:6px;font-size:.72rem;padding:2px 6px;overflow:hidden;white-space:nowrap;color:#160a24;font-weight:700;cursor:pointer}
+.tl-head{position:absolute;top:0;bottom:0;width:2px;background:var(--acc2);pointer-events:none}
+.hud{display:flex;flex-wrap:wrap;gap:8px 16px;font-weight:600}
+.hud b{color:var(--acc)}
+#msg{min-height:1.4em;color:var(--acc2);font-weight:600}
+footer{max-width:1150px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.82rem}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌸 彈幕工坊 Danmaku Editor</h1>
+<p class="sub">設計你的彈幕圖案：扇形、螺旋、圓環、狙擊、加速與彎曲彈道，多層時間軸疊加，然後親自下場試玩躲彈、擦彈計分。</p>
+</header>
+<main>
+<section class="card">
+<h2>🎮 預覽 / 試玩</h2>
+<canvas id="stage" width="480" height="640"></canvas>
+<div class="hud" style="margin-top:8px" id="hud"></div>
+<p id="msg" role="status"></p>
+<div class="row">
+<button id="btnPlay" class="primary">▶️ 播放預覽</button>
+<button id="btnTest">🕹️ 試玩模式</button>
+<button id="btnRestart">↺ 從頭</button>
+</div>
+<p class="sub">試玩：方向鍵／WASD 移動，Shift 低速精準移動（顯示判定點），或直接拖曳手指／滑鼠。判定點只有中心小圓；子彈擦過身邊（未命中）計擦彈 +1。</p>
+<label>圖案總長（秒）<b id="vDuration"></b></label>
+<input type="range" id="rngDuration" min="5" max="60" step="1">
+<label>預覽速度<b id="vSpeed"></b></label>
+<input type="range" id="rngSpeed" min="0.25" max="2" step="0.25" value="1">
+</section>
+
+<section class="card">
+<h2>✨ 預設圖案</h2>
+<div class="row" id="presets"></div>
+<h2 style="margin-top:14px">🧱 發射器圖層</h2>
+<div id="layers"></div>
+<div class="row">
+<button id="btnAdd">➕ 新增圖層</button>
+<button id="btnDup">📄 複製</button>
+<button id="btnDel">🗑️ 刪除</button>
+</div>
+<h2 style="margin-top:14px">🎚️ 時間軸</h2>
+<div class="timeline" id="timeline"></div>
+</section>
+
+<section class="card wide">
+<h2>⚙️ 發射器參數 — <span id="selName"></span></h2>
+<div class="grid2">
+<div>
+<label>名稱</label><input type="text" id="fName">
+<label>圖案類型</label>
+<select id="fType">
+<option value="fan">扇形散射 Fan</option>
+<option value="spiral">螺旋 Spiral</option>
+<option value="ring">圓環 Ring</option>
+<option value="aimed">狙擊玩家 Aimed</option>
+<option value="stream">直線連射 Stream</option>
+</select>
+<label>發射器 X（0–1）<b id="vX"></b></label><input type="range" id="fX" min="0" max="1" step="0.01">
+<label>發射器 Y（0–1）<b id="vY"></b></label><input type="range" id="fY" min="0" max="1" step="0.01">
+<label>每波子彈數<b id="vCount"></b></label><input type="range" id="fCount" min="1" max="72" step="1">
+<label>扇形展開角（度）<b id="vSpread"></b></label><input type="range" id="fSpread" min="0" max="360" step="5">
+<label>基準角度（度，90=向下）<b id="vAngle"></b></label><input type="range" id="fAngle" min="-180" max="360" step="5">
+<label>每波旋轉（度）<b id="vRotate"></b></label><input type="range" id="fRotate" min="-30" max="30" step="0.5">
+</div>
+<div>
+<label>子彈速度（px/s）<b id="vSpeedB"></b></label><input type="range" id="fSpeed" min="20" max="420" step="5">
+<label>子彈加速度（px/s²）<b id="vAccel"></b></label><input type="range" id="fAccel" min="-200" max="300" step="5">
+<label>彈道彎曲（度/s）<b id="vCurve"></b></label><input type="range" id="fCurve" min="-120" max="120" step="2">
+<label>發射間隔（秒）<b id="vInterval"></b></label><input type="range" id="fInterval" min="0.03" max="2" step="0.01">
+<label>子彈大小<b id="vSize"></b></label><input type="range" id="fSize" min="2" max="14" step="0.5">
+<label>隨機抖動（度）<b id="vJitter"></b></label><input type="range" id="fJitter" min="0" max="30" step="1">
+<label>開始時間（秒）<b id="vStart"></b></label><input type="range" id="fStart" min="0" max="60" step="0.5">
+<label>結束時間（秒）<b id="vEnd"></b></label><input type="range" id="fEnd" min="0" max="60" step="0.5">
+<label>顏色</label><input type="color" id="fColor">
+</div>
+</div>
+</section>
+
+<section class="card wide">
+<h2>💾 匯出 / 匯入 JSON</h2>
+<textarea id="jsonBox" spellcheck="false" placeholder="按「匯出」產生 JSON，或貼上 JSON 後按「匯入」。"></textarea>
+<div class="row" style="margin-top:8px">
+<button id="btnExport">⬆️ 匯出到文字框</button>
+<button id="btnImport">⬇️ 從文字框匯入</button>
+<button id="btnDownload">📥 下載 .json</button>
+<button id="btnCopy">📋 複製</button>
+</div>
+<p class="sub">格式：{name, duration, emitters:[{name,type,x,y,count,spread,angle,rotate,speed,accel,curve,interval,size,jitter,start,end,color,enabled}]}，角度單位為度（90 = 向下）。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育與娛樂用途的彈幕圖案編輯工具，圖案與預設皆為原創；試玩分數僅供娛樂，不涉及真實金錢或獎勵。匯入的 JSON 僅在本機瀏覽器解析，請勿貼入來路不明的內容。長時間觀看快速閃爍畫面如感不適請休息。</p>
+</footer>
+
+<script>
+"use strict";
+/* ================= 核心模型 ================= */
+const STAGE={w:480,h:640};
+const TYPES=["fan","spiral","ring","aimed","stream"];
+let emitterSeq=1;
+function makeEmitter(patch){
+ const e={id:emitterSeq++,name:"發射器 "+emitterSeq,type:"fan",x:0.5,y:0.18,count:9,spread:70,
+  angle:90,rotate:0,speed:150,accel:0,curve:0,interval:0.6,size:5,jitter:0,
+  start:0,end:20,color:"#ff7ad9",enabled:true};
+ if(patch)Object.assign(e,patch);
+ if(patch&&patch.name)e.name=patch.name;
+ return e;
+}
+function defaultPattern(){
+ return{name:"我的彈幕",duration:20,emitters:[
+  makeEmitter({name:"主扇形",type:"fan",count:11,spread:80,interval:0.7,speed:145,color:"#ff7ad9",end:20}),
+  makeEmitter({name:"緩慢螺旋",type:"spiral",count:2,rotate:11,interval:0.09,speed:105,color:"#7ae0ff",start:3,end:20})
+ ]};
+}
+const PRESETS={
+ "櫻花扇":()=>({name:"櫻花扇",duration:20,emitters:[
+   makeEmitter({name:"左右扇",type:"fan",x:0.3,count:9,spread:60,interval:0.8,speed:140,color:"#ff9ecb",end:20}),
+   makeEmitter({name:"右扇",type:"fan",x:0.7,count:9,spread:60,interval:0.8,speed:140,color:"#ffc2dd",start:0.4,end:20}),
+   makeEmitter({name:"狙擊",type:"aimed",count:3,spread:14,interval:1.4,speed:230,color:"#ffffff",start:4,end:20})]}),
+ "雙螺旋銀河":()=>({name:"雙螺旋銀河",duration:24,emitters:[
+   makeEmitter({name:"螺旋A",type:"spiral",count:3,rotate:9,interval:0.07,speed:120,curve:6,color:"#7ae0ff",end:24}),
+   makeEmitter({name:"螺旋B",type:"spiral",count:3,rotate:-9,angle:270,interval:0.07,speed:120,curve:-6,color:"#c77dff",end:24})]}),
+ "圓環綻放":()=>({name:"圓環綻放",duration:20,emitters:[
+   makeEmitter({name:"大圓環",type:"ring",count:36,rotate:5,interval:1.1,speed:95,color:"#ffd166",end:20}),
+   makeEmitter({name:"小圓環",type:"ring",count:24,rotate:-8,interval:1.1,speed:150,color:"#ff8fa3",start:0.55,end:20})]}),
+ "狙擊雨":()=>({name:"狙擊雨",duration:20,emitters:[
+   makeEmitter({name:"左狙擊",type:"aimed",x:0.15,y:0.1,count:2,spread:8,interval:0.38,speed:270,color:"#ff6b6b",end:20}),
+   makeEmitter({name:"右狙擊",type:"aimed",x:0.85,y:0.1,count:2,spread:8,interval:0.38,speed:270,color:"#ff9f1c",start:0.19,end:20}),
+   makeEmitter({name:"中央散射",type:"fan",count:9,spread:60,interval:1.0,speed:120,color:"#a7f3d0",start:2,end:20})]}),
+ "彎曲花瓣":()=>({name:"彎曲花瓣",duration:24,emitters:[
+   makeEmitter({name:"花瓣",type:"ring",count:18,rotate:4,interval:0.5,speed:110,accel:55,curve:38,color:"#f9a8d4",end:24}),
+   makeEmitter({name:"反向花瓣",type:"ring",count:18,rotate:-4,interval:0.5,speed:110,accel:55,curve:-38,color:"#93c5fd",start:0.25,end:24})]}),
+ "最終彈幕":()=>({name:"最終彈幕",duration:30,emitters:[
+   makeEmitter({name:"螺旋牆",type:"spiral",count:4,rotate:7,interval:0.08,speed:130,color:"#e879f9",end:30}),
+   makeEmitter({name:"圓環",type:"ring",count:30,rotate:6,interval:1.6,speed:85,color:"#fde68a",start:5,end:30}),
+   makeEmitter({name:"狙擊三連",type:"aimed",count:3,spread:12,interval:1.1,speed:250,color:"#ffffff",start:8,end:30}),
+   makeEmitter({name:"加速扇",type:"fan",count:13,spread:100,interval:1.8,speed:80,accel:120,color:"#6ee7b7",start:12,end:30})]})
+};
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+function num(v,def){const n=Number(v);return Number.isFinite(n)?n:def;}
+function validatePattern(obj){
+ if(!obj||typeof obj!=="object")throw new Error("JSON 不是物件");
+ if(!Array.isArray(obj.emitters)||!obj.emitters.length)throw new Error("缺少 emitters 陣列");
+ if(obj.emitters.length>24)throw new Error("圖層太多（上限 24）");
+ const duration=clamp(num(obj.duration,20),3,120);
+ const emitters=obj.emitters.map((raw,i)=>{
+  if(!raw||typeof raw!=="object")throw new Error("第 "+(i+1)+" 個發射器格式錯誤");
+  const type=TYPES.includes(raw.type)?raw.type:"fan";
+  const start=clamp(num(raw.start,0),0,duration);
+  let end=clamp(num(raw.end,duration),0,duration);
+  if(end<=start)end=Math.min(duration,start+0.5);
+  return makeEmitter({
+   name:String(raw.name||("發射器 "+(i+1))).slice(0,40),type:type,
+   x:clamp(num(raw.x,0.5),0,1),y:clamp(num(raw.y,0.18),0,1),
+   count:Math.round(clamp(num(raw.count,9),1,120)),
+   spread:clamp(num(raw.spread,70),0,360),angle:num(raw.angle,90),
+   rotate:clamp(num(raw.rotate,0),-90,90),
+   speed:clamp(num(raw.speed,150),0,800),accel:clamp(num(raw.accel,0),-500,600),
+   curve:clamp(num(raw.curve,0),-360,360),
+   interval:clamp(num(raw.interval,0.6),0.02,10),
+   size:clamp(num(raw.size,5),1,24),jitter:clamp(num(raw.jitter,0),0,90),
+   start:start,end:end,
+   color:/^#[0-9a-fA-F]{6}$/.test(raw.color||"")?raw.color:"#ff7ad9",
+   enabled:raw.enabled!==false});
+ });
+ return{name:String(obj.name||"匯入圖案").slice(0,60),duration:duration,emitters:emitters};
+}
+function serializePattern(p){
+ return JSON.stringify({name:p.name,duration:p.duration,emitters:p.emitters.map(e=>({
+  name:e.name,type:e.type,x:e.x,y:e.y,count:e.count,spread:e.spread,angle:e.angle,
+  rotate:e.rotate,speed:e.speed,accel:e.accel,curve:e.curve,interval:e.interval,
+  size:e.size,jitter:e.jitter,start:e.start,end:e.end,color:e.color,enabled:e.enabled}))},null,2);
+}
+function parsePattern(text){return validatePattern(JSON.parse(text));}
+
+/* 一波子彈的角度（度）:volley=第幾波, player={x,y} 像素座標 */
+function volleyAngles(e,volley,player){
+ const n=Math.max(1,Math.round(e.count));
+ const base=e.angle+e.rotate*volley;
+ const angles=[];
+ if(e.type==="ring"||e.type==="spiral"){
+  const step=360/n;
+  for(let i=0;i<n;i++)angles.push(base+i*step);
+ }else if(e.type==="aimed"){
+  let aim=90;
+  if(player){const dx=player.x-e.x*STAGE.w,dy=player.y-e.y*STAGE.h;
+   aim=Math.atan2(dy,dx)*180/Math.PI;}
+  if(n===1)angles.push(aim);
+  else for(let i=0;i<n;i++)angles.push(aim-e.spread/2+e.spread*i/(n-1));
+ }else if(e.type==="stream"){
+  for(let i=0;i<n;i++)angles.push(base);
+ }else{ /* fan */
+  if(n===1)angles.push(base);
+  else for(let i=0;i<n;i++)angles.push(base-e.spread/2+e.spread*i/(n-1));
+ }
+ return angles;
+}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+function createSim(pattern,seed){
+ return{pattern:pattern,time:0,bullets:[],rng:mulberry32(seed==null?999:seed),
+  state:pattern.emitters.map(()=>({next:0,volley:0})),spawned:0,peak:0,finished:false};
+}
+function stepSim(sim,dt,player){
+ const p=sim.pattern;
+ sim.time+=dt;
+ p.emitters.forEach((e,i)=>{
+  const st=sim.state[i];
+  if(!e.enabled)return;
+  if(sim.time<e.start||sim.time>e.end)return;
+  if(st.next===0)st.next=e.start;
+  let guard=0;
+  while(sim.time>=st.next&&st.next<=e.end&&guard++<50){
+   const angles=volleyAngles(e,st.volley,player);
+   for(const deg of angles){
+    const jitter=e.jitter?(sim.rng()*2-1)*e.jitter:0;
+    const rad=(deg+jitter)*Math.PI/180;
+    sim.bullets.push({x:e.x*STAGE.w,y:e.y*STAGE.h,
+     vx:Math.cos(rad)*e.speed,vy:Math.sin(rad)*e.speed,
+     speed:e.speed,accel:e.accel,curve:e.curve,size:e.size,color:e.color,
+     grazed:false,age:0});
+    sim.spawned++;
+   }
+   st.volley++;st.next+=Math.max(0.02,e.interval);
+  }
+ });
+ const M=60;
+ sim.bullets=sim.bullets.filter(b=>{
+  b.age+=dt;
+  if(b.curve){
+   const rad=b.curve*Math.PI/180*dt,c=Math.cos(rad),s=Math.sin(rad);
+   const vx=b.vx*c-b.vy*s,vy=b.vx*s+b.vy*c;b.vx=vx;b.vy=vy;
+  }
+  if(b.accel){
+   const sp=Math.hypot(b.vx,b.vy);
+   if(sp>0.001){const ns=Math.max(0,sp+b.accel*dt);b.vx*=ns/sp;b.vy*=ns/sp;b.speed=ns;}
+  }
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
+  return b.x>-M&&b.x<STAGE.w+M&&b.y>-M&&b.y<STAGE.h+M&&b.age<30;
+ });
+ sim.peak=Math.max(sim.peak,sim.bullets.length);
+ if(sim.time>=p.duration&&sim.bullets.length===0)sim.finished=true;
+ return sim;
+}
+/* 玩家碰撞:回傳 {hit, grazedNow} 並標記已擦彈 */
+const PLAYER={hitR:3,grazeR:26,speed:300,slowSpeed:130};
+function checkCollisions(bullets,player){
+ let hit=false,grazedNow=0;
+ for(const b of bullets){
+  const d=Math.hypot(b.x-player.x,b.y-player.y);
+  if(d<=PLAYER.hitR+b.size*0.7)hit=true;
+  else if(!b.grazed&&d<=PLAYER.grazeR+b.size){b.grazed=true;grazedNow++;}
+ }
+ return{hit:hit,grazedNow:grazedNow};
+}
+function movePlayer(player,dx,dy,dt,slow){
+ const sp=slow?PLAYER.slowSpeed:PLAYER.speed;
+ const len=Math.hypot(dx,dy);
+ if(len>0){player.x+=dx/len*sp*dt;player.y+=dy/len*sp*dt;}
+ player.x=clamp(player.x,12,STAGE.w-12);
+ player.y=clamp(player.y,12,STAGE.h-12);
+ return player;
+}
+
+/* ================= UI ================= */
+const $=id=>document.getElementById(id);
+let pattern=defaultPattern();
+let selectedIdx=0;
+let sim=createSim(pattern);
+let playing=false,playtest=false,rafId=null,lastTs=0;
+let player={x:STAGE.w/2,y:STAGE.h-90};
+let lives=3,graze=0,hits=0,invulnUntil=0,survived=0;
+const keys={};
+function msg(t){$("msg").textContent=t||"";}
+function sel(){return pattern.emitters[selectedIdx];}
+
+function resetSim(){
+ sim=createSim(pattern);player={x:STAGE.w/2,y:STAGE.h-90};
+ lives=3;graze=0;hits=0;invulnUntil=0;survived=0;draw();renderHud();renderTimeline();
+}
+function renderHud(){
+ $("hud").innerHTML="<span>⏱️ <b>"+sim.time.toFixed(1)+"</b> / "+pattern.duration+"s</span>"+
+  "<span>🔴 子彈 <b>"+sim.bullets.length+"</b>（峰值 "+sim.peak+"）</span>"+
+  (playtest?"<span>❤️ 生命 <b>"+lives+"</b></span><span>✨ 擦彈 <b>"+graze+"</b></span><span>💥 中彈 <b>"+hits+"</b></span>":"")+
+  "<span>"+(playtest?"🕹️ 試玩中":"👁️ 預覽")+"</span>";
+}
+function renderPresets(){
+ const box=$("presets");box.innerHTML="";
+ Object.keys(PRESETS).forEach(name=>{
+  const b=document.createElement("button");b.textContent=name;
+  b.onclick=()=>{pattern=PRESETS[name]();selectedIdx=0;syncAll();
+   msg("已載入預設「"+name+"」，按播放預覽或試玩。");};
+  box.appendChild(b);
+ });
+}
+function renderLayers(){
+ const box=$("layers");box.innerHTML="";
+ pattern.emitters.forEach((e,i)=>{
+  const d=document.createElement("div");d.className="layer"+(i===selectedIdx?" sel":"");
+  d.innerHTML="<span style='width:16px;height:16px;border-radius:50%;background:"+e.color+";display:inline-block'></span>"+
+   "<span class='nm'>"+e.name+" <small style='color:var(--mut)'>"+e.type+" · "+e.start+"–"+e.end+"s</small></span>";
+  const t=document.createElement("button");t.textContent=e.enabled?"👁️":"🚫";
+  t.title="啟用/停用";t.onclick=ev=>{ev.stopPropagation();e.enabled=!e.enabled;renderLayers();renderTimeline();};
+  d.appendChild(t);
+  d.onclick=()=>{selectedIdx=i;renderLayers();syncForm();renderTimeline();};
+  box.appendChild(d);
+ });
+}
+function renderTimeline(){
+ const box=$("timeline");box.innerHTML="";
+ pattern.emitters.forEach((e,i)=>{
+  const row=document.createElement("div");row.className="tl-row";
+  const bar=document.createElement("div");bar.className="tl-bar";
+  bar.style.left=(e.start/pattern.duration*100)+"%";
+  bar.style.width=Math.max(2,(e.end-e.start)/pattern.duration*100)+"%";
+  bar.style.background=e.color;bar.style.opacity=e.enabled?1:0.35;
+  bar.textContent=e.name;
+  bar.onclick=()=>{selectedIdx=i;renderLayers();syncForm();renderTimeline();};
+  row.appendChild(bar);box.appendChild(row);
+ });
+ const head=document.createElement("div");head.className="tl-head";
+ head.style.left="calc(6px + "+(clamp(sim.time/pattern.duration,0,1)*100)+"% * 0.98)";
+ box.appendChild(head);
+}
+const FIELDS=[["fName","name","text"],["fType","type","text"],["fX","x","vX"],["fY","y","vY"],
+ ["fCount","count","vCount"],["fSpread","spread","vSpread"],["fAngle","angle","vAngle"],
+ ["fRotate","rotate","vRotate"],["fSpeed","speed","vSpeedB"],["fAccel","accel","vAccel"],
+ ["fCurve","curve","vCurve"],["fInterval","interval","vInterval"],["fSize","size","vSize"],
+ ["fJitter","jitter","vJitter"],["fStart","start","vStart"],["fEnd","end","vEnd"],["fColor","color","text"]];
+function syncForm(){
+ const e=sel();if(!e)return;
+ $("selName").textContent=e.name;
+ FIELDS.forEach(([id,key])=>{$(id).value=e[key];});
+ updateLabels();
+}
+function updateLabels(){
+ const e=sel();if(!e)return;
+ $("vX").textContent=e.x;$("vY").textContent=e.y;$("vCount").textContent=e.count;
+ $("vSpread").textContent=e.spread+"°";$("vAngle").textContent=e.angle+"°";
+ $("vRotate").textContent=e.rotate+"°/波";$("vSpeedB").textContent=e.speed;
+ $("vAccel").textContent=e.accel;$("vCurve").textContent=e.curve+"°/s";
+ $("vInterval").textContent=e.interval+"s";$("vSize").textContent=e.size;
+ $("vJitter").textContent="±"+e.jitter+"°";$("vStart").textContent=e.start+"s";
+ $("vEnd").textContent=e.end+"s";
+ $("vDuration").textContent=pattern.duration+"s";
+ $("vSpeed").textContent="×"+$("rngSpeed").value;
+}
+FIELDS.forEach(([id,key,kind])=>{
+ $(id).addEventListener("input",()=>{
+  const e=sel();if(!e)return;
+  e[key]=kind==="text"?$(id).value:Number($(id).value);
+  if(key==="end"&&e.end<=e.start)e.end=e.start+0.5;
+  if(key==="start"&&e.start>=e.end)e.start=Math.max(0,e.end-0.5);
+  $("selName").textContent=e.name;updateLabels();renderLayers();renderTimeline();
+ });
+});
+$("rngDuration").addEventListener("input",()=>{
+ pattern.duration=Number($("rngDuration").value);
+ pattern.emitters.forEach(e=>{e.end=Math.min(e.end,pattern.duration);});
+ updateLabels();renderTimeline();
+});
+$("rngSpeed").addEventListener("input",updateLabels);
+$("btnAdd").onclick=()=>{
+ if(pattern.emitters.length>=24){msg("圖層上限 24");return;}
+ const e=makeEmitter({name:"新發射器",end:pattern.duration,
+  color:["#ff7ad9","#7ae0ff","#ffd166","#6be8a8","#c77dff"][pattern.emitters.length%5]});
+ pattern.emitters.push(e);selectedIdx=pattern.emitters.length-1;syncAll(false);
+ msg("已新增圖層，調整下方參數。");
+};
+$("btnDup").onclick=()=>{
+ if(pattern.emitters.length>=24){msg("圖層上限 24");return;}
+ const copy=makeEmitter(JSON.parse(JSON.stringify(sel())));
+ copy.name=sel().name+" 複本";pattern.emitters.push(copy);
+ selectedIdx=pattern.emitters.length-1;syncAll(false);msg("已複製圖層。");
+};
+$("btnDel").onclick=()=>{
+ if(pattern.emitters.length<=1){msg("至少保留一個圖層");return;}
+ pattern.emitters.splice(selectedIdx,1);
+ selectedIdx=Math.max(0,selectedIdx-1);syncAll(false);msg("已刪除圖層。");
+};
+function syncAll(reset){
+ if(reset!==false)resetSim();
+ $("rngDuration").value=pattern.duration;
+ renderLayers();syncForm();renderTimeline();renderHud();draw();
+}
+function setPlaying(on){
+ playing=on;$("btnPlay").textContent=on?"⏸️ 暫停":"▶️ 播放預覽";
+ if(on){lastTs=performance.now();
+  if(typeof requestAnimationFrame==="function")rafId=requestAnimationFrame(loop);}
+ else if(rafId&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(rafId);
+}
+$("btnPlay").onclick=()=>{
+ if(sim.finished||sim.time>=pattern.duration)resetSim();
+ setPlaying(!playing);
+};
+$("btnTest").onclick=()=>{
+ playtest=!playtest;$("btnTest").classList.toggle("on",playtest);
+ $("btnTest").textContent=playtest?"🕹️ 試玩中（點按結束）":"🕹️ 試玩模式";
+ resetSim();if(playtest){setPlaying(true);msg("試玩開始！躲開彈幕，擦彈得分。");}
+ renderHud();draw();
+};
+$("btnRestart").onclick=()=>{resetSim();msg("已回到 0 秒。");};
+function loop(ts){
+ if(!playing)return;
+ const speed=Number($("rngSpeed").value)||1;
+ let dt=Math.min(0.05,(ts-lastTs)/1000)*speed;lastTs=ts;
+ /* 分步進以免高速穿彈 */
+ const steps=Math.max(1,Math.ceil(dt/0.008));const sdt=dt/steps;
+ for(let i=0;i<steps;i++){
+  if(playtest){
+   const dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0);
+   const dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);
+   movePlayer(player,dx,dy,sdt,!!keys.Shift);
+  }
+  stepSim(sim,sdt,player);
+  if(playtest&&sim.time>invulnUntil){
+   const r=checkCollisions(sim.bullets,player);
+   graze+=r.grazedNow;
+   if(r.hit){
+    hits++;lives--;invulnUntil=sim.time+2;
+    sim.bullets=sim.bullets.filter(b=>Math.hypot(b.x-player.x,b.y-player.y)>90);
+    if(lives<=0){msg("💥 機體全毀！存活 "+sim.time.toFixed(1)+" 秒，擦彈 "+graze+"。調整圖案或再試一次。");setPlaying(false);}
+    else msg("💥 中彈！剩餘生命 "+lives+"（2 秒無敵）");
+   }
+  }
+ }
+ if(playtest)survived=sim.time;
+ draw();renderHud();renderTimeline();
+ if(sim.finished||sim.time>=pattern.duration+6){
+  setPlaying(false);
+  msg(playtest?("🎉 撐過整個圖案！擦彈 "+graze+"，中彈 "+hits+"，剩餘生命 "+lives)
+              :"預覽結束：共發射 "+sim.spawned+" 發，峰值同時 "+sim.peak+" 發。");
+  return;
+ }
+ rafId=requestAnimationFrame(loop);
+}
+document.addEventListener("keydown",e=>{
+ keys[e.key]=true;
+ if(playtest&&["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))e.preventDefault();
+});
+document.addEventListener("keyup",e=>{keys[e.key]=false;});
+/* 拖曳移動 */
+let dragging=false;
+const stage=$("stage");
+function pointerPos(ev){
+ const r=stage.getBoundingClientRect();
+ return{x:(ev.clientX-r.left)/r.width*STAGE.w,y:(ev.clientY-r.top)/r.height*STAGE.h-40};
+}
+stage.addEventListener("pointerdown",ev=>{dragging=true;if(playtest)Object.assign(player,pointerPos(ev));});
+stage.addEventListener("pointermove",ev=>{if(dragging&&playtest){const p=pointerPos(ev);
+ player.x=clamp(p.x,12,STAGE.w-12);player.y=clamp(p.y,12,STAGE.h-12);}});
+stage.addEventListener("pointerup",()=>{dragging=false;});
+stage.addEventListener("pointercancel",()=>{dragging=false;});
+
+function draw(){
+ const cv=$("stage");if(!cv||!cv.getContext)return;
+ const ctx=cv.getContext("2d");if(!ctx)return;
+ ctx.clearRect(0,0,STAGE.w,STAGE.h);
+ const grad=ctx.createLinearGradient(0,0,0,STAGE.h);
+ grad.addColorStop(0,"#171233");grad.addColorStop(1,"#0a0716");
+ ctx.fillStyle=grad;ctx.fillRect(0,0,STAGE.w,STAGE.h);
+ /* 星空背景(固定偽隨機) */
+ ctx.fillStyle="rgba(255,255,255,.35)";
+ for(let i=0;i<70;i++){const x=(i*137)%STAGE.w,y=((i*251)+(sim.time*30))%STAGE.h;
+  ctx.fillRect(x,y,2,2);}
+ /* 發射器 */
+ pattern.emitters.forEach((e,i)=>{
+  if(!e.enabled)return;
+  const x=e.x*STAGE.w,y=e.y*STAGE.h;
+  ctx.beginPath();ctx.arc(x,y,i===selectedIdx?14:11,0,Math.PI*2);
+  ctx.fillStyle=e.color;ctx.globalAlpha=0.9;ctx.fill();ctx.globalAlpha=1;
+  ctx.strokeStyle=i===selectedIdx?"#ffffff":"rgba(255,255,255,.4)";ctx.lineWidth=2;ctx.stroke();
+  ctx.font="13px sans-serif";ctx.textAlign="center";ctx.fillText("🌸",x,y+4);
+ });
+ /* 子彈 */
+ for(const b of sim.bullets){
+  ctx.beginPath();ctx.arc(b.x,b.y,b.size,0,Math.PI*2);
+  ctx.fillStyle=b.color;ctx.fill();
+  ctx.beginPath();ctx.arc(b.x,b.y,b.size*0.45,0,Math.PI*2);
+  ctx.fillStyle="#ffffff";ctx.fill();
+ }
+ /* 玩家 */
+ if(playtest||true){
+  const blink=sim.time<invulnUntil&&Math.floor(sim.time*10)%2===0;
+  if(!blink){
+   ctx.save();ctx.translate(player.x,player.y);
+   ctx.fillStyle="#7ae0ff";
+   ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(11,10);ctx.lineTo(0,5);ctx.lineTo(-11,10);
+   ctx.closePath();ctx.fill();
+   ctx.fillStyle="#ff7ad9";ctx.beginPath();ctx.arc(0,2,5,0,Math.PI*2);ctx.fill();
+   if(keys.Shift||playtest){
+    ctx.beginPath();ctx.arc(0,0,PLAYER.hitR+2,0,Math.PI*2);
+    ctx.fillStyle="#ffffff";ctx.fill();
+    ctx.strokeStyle="#ff3355";ctx.lineWidth=1.5;ctx.stroke();
+   }
+   ctx.restore();
+  }
+ }
+ ctx.textAlign="left";
+}
+/* 匯出入 */
+$("btnExport").onclick=()=>{$("jsonBox").value=serializePattern(pattern);msg("已匯出 JSON（"+pattern.emitters.length+" 個圖層）。");};
+$("btnImport").onclick=()=>{
+ try{pattern=parsePattern($("jsonBox").value);selectedIdx=0;syncAll();
+  msg("✅ 匯入成功：「"+pattern.name+"」，"+pattern.emitters.length+" 個圖層，"+pattern.duration+" 秒。");}
+ catch(err){msg("⚠️ 匯入失敗："+err.message);}
+};
+$("btnCopy").onclick=()=>{
+ if(!$("jsonBox").value)$("jsonBox").value=serializePattern(pattern);
+ const done=()=>msg("已複製到剪貼簿。");
+ if(navigator.clipboard&&navigator.clipboard.writeText)
+  navigator.clipboard.writeText($("jsonBox").value).then(done,()=>msg("複製失敗，請手動選取文字框內容。"));
+ else{$("jsonBox").select();msg("已選取文字，請按 Ctrl+C。");}
+};
+$("btnDownload").onclick=()=>{
+ try{
+  const blob=new Blob([serializePattern(pattern)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download=(pattern.name||"danmaku")+".json";
+  document.body.appendChild(a);a.click();a.remove();
+  msg("已下載 JSON 檔。");
+ }catch(e){msg("下載失敗，請改用匯出文字框。");}
+};
+renderPresets();syncAll();
+msg("選一個預設或直接按播放預覽；想親自躲彈就開試玩模式。");
+
+window.__app={STAGE,TYPES,PRESETS,PLAYER,makeEmitter,defaultPattern,validatePattern,
+ serializePattern,parsePattern,volleyAngles,createSim,stepSim,checkCollisions,movePlayer,
+ clamp,mulberry32,getPattern:()=>pattern,getSim:()=>sim,getPlayer:()=>player,
+ isPlaytest:()=>playtest};
+</script>
+</body>
+</html>
